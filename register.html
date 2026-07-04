@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>ลงทะเบียน — SmartClass 3/10</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="supabaseClient.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <h1>🏆 SmartClass 3/10</h1>
+      <p>ลงทะเบียนนักเรียน</p>
+    </div>
+
+    <div class="card">
+      <h2>ลงทะเบียน</h2>
+      <form id="form">
+        <label for="title">คำนำหน้า</label>
+        <select id="title" required>
+          <option value="Mr.">Mr.</option>
+          <option value="Miss">Miss</option>
+        </select>
+
+        <div class="row">
+          <div>
+            <label for="name">ชื่อ</label>
+            <input id="name" type="text" required />
+          </div>
+          <div>
+            <label for="surname">นามสกุล</label>
+            <input id="surname" type="text" required />
+          </div>
+        </div>
+
+        <label for="student_no">เลขที่</label>
+        <input id="student_no" type="number" min="1" required />
+
+        <label for="username">ชื่อผู้ใช้ (ใช้เข้าสู่ระบบ)</label>
+        <input id="username" type="text" autocomplete="username" required />
+
+        <label for="password">รหัสผ่าน</label>
+        <input id="password" type="password" autocomplete="new-password" minlength="6" required />
+
+        <label for="group_id">เลือกกลุ่ม</label>
+        <select id="group_id" required>
+          <option value="">กำลังโหลดกลุ่ม…</option>
+        </select>
+
+        <button class="btn" type="submit" id="submit">ลงทะเบียน</button>
+        <div class="msg error" id="err"></div>
+        <div class="msg success" id="ok"></div>
+      </form>
+      <p class="center muted" style="margin-top:18px;">
+        มีบัญชีแล้ว? <a class="link" href="login.html">เข้าสู่ระบบ</a>
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const { sb, usernameToEmail } = window.SmartClass;
+    const form = document.getElementById("form");
+    const err = document.getElementById("err");
+    const ok = document.getElementById("ok");
+    const submit = document.getElementById("submit");
+    const groupSel = document.getElementById("group_id");
+
+    function showErr(m) { err.textContent = m; err.classList.add("show"); ok.classList.remove("show"); }
+
+    async function loadGroups() {
+      const { data, error } = await sb.rpc("get_group_availability");
+      if (error) { groupSel.innerHTML = '<option value="">โหลดกลุ่มไม่สำเร็จ</option>'; return; }
+      groupSel.innerHTML = '<option value="">— เลือกกลุ่ม —</option>';
+      for (const g of data) {
+        const remaining = g.max_members - g.members;
+        const opt = document.createElement("option");
+        opt.value = g.group_id;
+        if (g.is_full) {
+          opt.disabled = true;
+          opt.textContent = `กลุ่ม ${g.group_number} ${g.group_name} — เต็มแล้ว`;
+        } else {
+          opt.textContent = `กลุ่ม ${g.group_number} ${g.group_name} — เหลือ ${remaining} ที่`;
+        }
+        groupSel.appendChild(opt);
+      }
+    }
+    loadGroups();
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.classList.remove("show"); ok.classList.remove("show");
+      submit.disabled = true; submit.textContent = "กำลังลงทะเบียน…";
+
+      const payload = {
+        p_title: document.getElementById("title").value,
+        p_name: document.getElementById("name").value.trim(),
+        p_surname: document.getElementById("surname").value.trim(),
+        p_student_no: parseInt(document.getElementById("student_no").value, 10),
+        p_username: document.getElementById("username").value.trim(),
+        p_group_id: parseInt(groupSel.value, 10),
+      };
+      const password = document.getElementById("password").value;
+
+      if (!payload.p_group_id) { showErr("กรุณาเลือกกลุ่ม"); reset(); return; }
+
+      // 1) Create the auth account (fake email from username)
+      const { data: signUpData, error: signUpErr } = await sb.auth.signUp({
+        email: usernameToEmail(payload.p_username),
+        password,
+      });
+      if (signUpErr) {
+        showErr(/already registered|exists/i.test(signUpErr.message)
+          ? "ชื่อผู้ใช้นี้ถูกใช้แล้ว" : "สมัครไม่สำเร็จ: " + signUpErr.message);
+        reset(); return;
+      }
+
+      // If email confirmation is on, there may be no session yet.
+      if (!signUpData.session) {
+        const { error: signInErr } = await sb.auth.signInWithPassword({
+          email: usernameToEmail(payload.p_username), password,
+        });
+        if (signInErr) {
+          showErr("สมัครสำเร็จ แต่เข้าสู่ระบบไม่ได้ กรุณาลองเข้าสู่ระบบเอง");
+          reset(); return;
+        }
+      }
+
+      // 2) Create student profile + atomic group-capacity check
+      const { error: rpcErr } = await sb.rpc("register_student", payload);
+      if (rpcErr) {
+        if (/GROUP_FULL/.test(rpcErr.message)) {
+          showErr("กลุ่มนี้เต็มแล้ว กรุณาเลือกกลุ่มอื่น");
+          await sb.auth.signOut();
+          await loadGroups();
+        } else if (/duplicate|unique/i.test(rpcErr.message)) {
+          showErr("ชื่อผู้ใช้นี้ถูกใช้แล้ว");
+          await sb.auth.signOut();
+        } else {
+          showErr("ลงทะเบียนไม่สำเร็จ: " + rpcErr.message);
+          await sb.auth.signOut();
+        }
+        reset(); return;
+      }
+
+      ok.textContent = "ลงทะเบียนสำเร็จ! กำลังเข้าสู่หน้าโปรไฟล์…";
+      ok.classList.add("show");
+      setTimeout(() => (window.location.href = "profile.html"), 900);
+    });
+
+    function reset() { submit.disabled = false; submit.textContent = "ลงทะเบียน"; }
+  </script>
+</body>
+</html>

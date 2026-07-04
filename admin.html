@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>ครู — SmartClass 3/10</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode"></script>
+  <script src="config.js"></script>
+  <script src="supabaseClient.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <h1>👩‍🏫 หน้าครู</h1>
+      <p>สแกน QR เพื่อให้คะแนน</p>
+    </div>
+
+    <div class="card">
+      <h2>สแกน QR นักเรียน</h2>
+      <div id="reader"></div>
+      <button class="btn secondary" id="toggle" style="margin-top:14px;">เริ่มสแกน</button>
+      <div class="msg error" id="scanErr"></div>
+    </div>
+
+    <div class="card">
+      <h2>นักเรียนทั้งหมด</h2>
+      <div id="students"><div class="spinner">กำลังโหลด…</div></div>
+    </div>
+
+    <div class="nav">
+      <a href="leaderboard.html">🏅 อันดับ</a>
+      <a href="#" id="logout">ออกจากระบบ</a>
+    </div>
+  </div>
+
+  <script>
+    const { sb, requireAdmin, logout } = window.SmartClass;
+    document.getElementById("logout").addEventListener("click", (e) => { e.preventDefault(); logout(); });
+
+    (async () => {
+      const session = await requireAdmin();
+      if (!session) return;
+      loadStudents();
+      setupScanner();
+    })();
+
+    // ---- Student list ----
+    async function loadStudents() {
+      const box = document.getElementById("students");
+      const { data, error } = await sb
+        .from("students")
+        .select("id, title, name, surname, student_no, score, groups(group_number, group_name)")
+        .order("group_id", { ascending: true })
+        .order("student_no", { ascending: true });
+      if (error) { box.innerHTML = '<p class="muted">โหลดไม่สำเร็จ</p>'; return; }
+      if (!data.length) { box.innerHTML = '<p class="muted">ยังไม่มีนักเรียนลงทะเบียน</p>'; return; }
+      box.innerHTML = `
+        <table>
+          <thead><tr><th>ชื่อ</th><th>กลุ่ม</th><th class="num">คะแนน</th><th></th></tr></thead>
+          <tbody>
+            ${data.map((s) => `
+              <tr>
+                <td>${s.name} ${s.surname}<br><small class="muted">เลขที่ ${s.student_no ?? "-"}</small></td>
+                <td>${s.groups ? "G" + s.groups.group_number : "-"}</td>
+                <td class="num">${s.score}</td>
+                <td><a class="link" href="score.html?sid=${s.id}">ให้คะแนน →</a></td>
+              </tr>`).join("")}
+          </tbody>
+        </table>`;
+    }
+
+    // ---- QR scanner ----
+    let html5Qr = null, scanning = false;
+    function setupScanner() {
+      const toggle = document.getElementById("toggle");
+      const scanErr = document.getElementById("scanErr");
+      html5Qr = new Html5Qrcode("reader");
+
+      toggle.addEventListener("click", async () => {
+        scanErr.classList.remove("show");
+        if (scanning) { await stop(); return; }
+        try {
+          await html5Qr.start(
+            { facingMode: "environment" },
+            { fps: 10, qrbox: 240 },
+            onScan,
+            () => {}
+          );
+          scanning = true;
+          toggle.textContent = "หยุดสแกน";
+        } catch (e) {
+          scanErr.textContent = "เปิดกล้องไม่ได้: " + (e.message || e);
+          scanErr.classList.add("show");
+        }
+      });
+    }
+
+    async function stop() {
+      try { await html5Qr.stop(); } catch (e) {}
+      scanning = false;
+      document.getElementById("toggle").textContent = "เริ่มสแกน";
+    }
+
+    async function onScan(text) {
+      // QR encodes a URL like .../score.html?sid=<uuid>
+      let sid = null;
+      try {
+        const u = new URL(text);
+        sid = u.searchParams.get("sid");
+      } catch (e) {
+        const m = text.match(/sid=([0-9a-f-]{36})/i);
+        if (m) sid = m[1];
+      }
+      if (!sid) return;
+      await stop();
+      window.location.href = "score.html?sid=" + sid;
+    }
+  </script>
+</body>
+</html>

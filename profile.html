@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>โปรไฟล์ — SmartClass 3/10</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
+  <script src="config.js"></script>
+  <script src="supabaseClient.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <h1>🏆 SmartClass 3/10</h1>
+      <p>โปรไฟล์ของฉัน</p>
+    </div>
+
+    <div id="content">
+      <div class="card center"><div class="spinner">กำลังโหลด…</div></div>
+    </div>
+
+    <div class="nav">
+      <a href="leaderboard.html">🏅 ตารางอันดับ</a>
+      <a href="#" id="logout">ออกจากระบบ</a>
+    </div>
+  </div>
+
+  <script>
+    const { sb, cfg, requireAuth, logout } = window.SmartClass;
+    document.getElementById("logout").addEventListener("click", (e) => { e.preventDefault(); logout(); });
+
+    (async () => {
+      const session = await requireAuth();
+      if (!session) return;
+
+      // Own profile
+      const { data: me, error } = await sb
+        .from("students")
+        .select("id, title, name, surname, student_no, score, group_id, groups(group_number, group_name)")
+        .eq("id", session.user.id)
+        .maybeSingle();
+
+      const content = document.getElementById("content");
+      if (error || !me) {
+        content.innerHTML = '<div class="card"><p class="muted">ยังไม่มีข้อมูลนักเรียนสำหรับบัญชีนี้</p></div>';
+        return;
+      }
+
+      // Leaderboard to get group total + rank
+      const { data: lb } = await sb.rpc("get_leaderboard");
+      let groupTotal = 0, groupRank = "-";
+      if (lb) {
+        const idx = lb.findIndex((g) => g.group_id === me.group_id);
+        if (idx >= 0) { groupTotal = lb[idx].total_score; groupRank = idx + 1; }
+      }
+
+      const groupName = me.groups ? `กลุ่ม ${me.groups.group_number} ${me.groups.group_name}` : "-";
+      const qrTarget = `${cfg.BASE_URL}/score.html?sid=${me.id}`;
+
+      content.innerHTML = `
+        <div class="card center">
+          <h3>${me.title} ${me.name} ${me.surname} (เลขที่ ${me.student_no ?? "-"})</h3>
+          <div class="score-big">${me.score}</div>
+          <div class="score-label">คะแนนของฉัน</div>
+          <div id="qrcode" style="margin-top:16px;"></div>
+          <p class="muted" style="margin-top:12px;">ให้ครูสแกน QR นี้เพื่อให้คะแนน</p>
+        </div>
+        <div class="card">
+          <h3>${groupName}</h3>
+          <div class="stat-grid">
+            <div class="stat"><div class="n">${groupTotal}</div><div class="t">คะแนนกลุ่ม (รวม)</div></div>
+            <div class="stat"><div class="n">${groupRank === "-" ? "-" : "#" + groupRank}</div><div class="t">อันดับกลุ่ม</div></div>
+          </div>
+        </div>`;
+
+      new QRCode(document.getElementById("qrcode"), {
+        text: qrTarget, width: 220, height: 220,
+        colorDark: "#0f172a", colorLight: "#ffffff",
+        correctLevel: QRCode.CorrectLevel.M,
+      });
+    })();
+  </script>
+</body>
+</html>

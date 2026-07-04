@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>เข้าสู่ระบบ — SmartClass 3/10</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="supabaseClient.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <h1>🏆 SmartClass 3/10</h1>
+      <p>ระบบเก็บคะแนนนักเรียน</p>
+    </div>
+
+    <div class="card">
+      <h2>เข้าสู่ระบบ</h2>
+      <form id="form">
+        <label for="username">ชื่อผู้ใช้</label>
+        <input id="username" type="text" autocomplete="username" required />
+
+        <label for="password">รหัสผ่าน</label>
+        <input id="password" type="password" autocomplete="current-password" required />
+
+        <button class="btn" type="submit" id="submit">เข้าสู่ระบบ</button>
+        <div class="msg error" id="err"></div>
+      </form>
+      <p class="center muted" style="margin-top:18px;">
+        ยังไม่มีบัญชี? <a class="link" href="register.html">ลงทะเบียนที่นี่</a>
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const { sb, usernameToEmail, isAdmin } = window.SmartClass;
+    const form = document.getElementById("form");
+    const err = document.getElementById("err");
+    const submit = document.getElementById("submit");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.classList.remove("show");
+      submit.disabled = true;
+      submit.textContent = "กำลังเข้าสู่ระบบ…";
+
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
+
+      const { error } = await sb.auth.signInWithPassword({
+        email: usernameToEmail(username),
+        password,
+      });
+
+      if (error) {
+        err.textContent = "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง";
+        err.classList.add("show");
+        submit.disabled = false;
+        submit.textContent = "เข้าสู่ระบบ";
+        return;
+      }
+
+      window.location.href = (await isAdmin()) ? "admin.html" : "profile.html";
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>ตารางอันดับ — SmartClass 3/10</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="supabaseClient.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <h1>🏅 ตารางอันดับ</h1>
+      <p>คะแนนรวมของแต่ละกลุ่ม</p>
+    </div>
+
+    <div class="card">
+      <div id="list"><div class="spinner">กำลังโหลด…</div></div>
+    </div>
+
+    <div class="nav">
+      <a href="profile.html">👤 โปรไฟล์</a>
+      <a href="#" id="refresh">🔄 รีเฟรช</a>
+    </div>
+  </div>
+
+  <script>
+    const { sb, requireAuth } = window.SmartClass;
+
+    async function load() {
+      const list = document.getElementById("list");
+      list.innerHTML = '<div class="spinner">กำลังโหลด…</div>';
+      const { data, error } = await sb.rpc("get_leaderboard");
+      if (error) { list.innerHTML = '<p class="muted">โหลดข้อมูลไม่สำเร็จ</p>'; return; }
+      list.innerHTML = data.map((g, i) => {
+        const rank = i + 1;
+        const cls = rank <= 3 ? `top${rank}` : "";
+        const medal = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : "";
+        return `
+          <div class="lb-item ${cls}">
+            <div class="lb-rank">${rank}</div>
+            <div class="lb-name">${medal} กลุ่ม ${g.group_number} ${g.group_name}
+              <small>${g.members} คน</small></div>
+            <div class="lb-score">${g.total_score}</div>
+          </div>`;
+      }).join("");
+    }
+
+    document.getElementById("refresh").addEventListener("click", (e) => { e.preventDefault(); load(); });
+
+    (async () => {
+      const session = await requireAuth();
+      if (!session) return;
+      load();
+    })();
+  </script>
+</body>
+</html>
